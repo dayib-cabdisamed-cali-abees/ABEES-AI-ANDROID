@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+ content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#111827">
+<title>ABEES AI</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg:#ffffff; --panel:#f5f5f5; --text:#202123;
+  --muted:#777; --line:#e5e5e5; --accent:#202123;
+}
+body.dark {
+  color-scheme:dark;
+  --bg:#212121; --panel:#303030; --text:#f5f5f5;
+  --muted:#aaa; --line:#414141; --accent:#f5f5f5;
+}
+* {box-sizing:border-box}
+body {
+  margin:0; font-family:Arial,sans-serif;
+  background:var(--bg); color:var(--text);
+}
+header {
+  height:58px; display:flex; align-items:center;
+  justify-content:space-between; padding:0 14px;
+  border-bottom:1px solid var(--line);
+}
+button {cursor:pointer;font-size:15px}
+.headbtn {
+  border:0;background:transparent;color:var(--text);
+  padding:10px;border-radius:9px;
+}
+.brand {font-weight:700;font-size:18px}
+#messages {
+  height:calc(100dvh - 140px);
+  overflow-y:auto;padding:16px 13px 25px;
+}
+.welcome {text-align:center;margin:22vh auto 0}
+.welcome h2 {font-size:25px}
+.welcome p {color:var(--muted)}
+.message {
+  max-width:850px;margin:0 auto 22px;
+  padding:13px 15px;border-radius:13px;
+  line-height:1.55;white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+.user {background:var(--panel);margin-left:auto}
+.assistant {background:transparent}
+.actions {
+  display:flex;gap:6px;margin-top:9px;flex-wrap:wrap;
+}
+.actions button {
+  border:1px solid var(--line);background:var(--bg);
+  color:var(--muted);border-radius:8px;padding:6px 9px;
+}
+#composer {
+  position:fixed;bottom:0;left:0;right:0;
+  padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+  background:var(--bg);border-top:1px solid var(--line);
+}
+.compose {
+  max-width:850px;margin:auto;display:flex;gap:8px;
+  border:1px solid var(--line);border-radius:17px;
+  padding:8px;background:var(--panel);
+}
+textarea {
+  flex:1;resize:none;max-height:120px;min-height:38px;
+  border:0;outline:0;background:transparent;
+  color:var(--text);font-size:16px;padding:8px;
+}
+#send {
+  border:0;border-radius:12px;background:var(--text);
+  color:var(--bg);padding:0 15px;font-weight:bold;
+}
+#drawer {
+  position:fixed;z-index:5;inset:0 auto 0 0;width:290px;
+  max-width:85%;background:var(--panel);
+  transform:translateX(-105%);transition:.2s;
+  padding:18px;overflow:auto;border-right:1px solid var(--line);
+}
+#drawer.open {transform:translateX(0)}
+#shade {
+  display:none;position:fixed;z-index:4;inset:0;
+  background:#0008;
+}
+#shade.open {display:block}
+.drawerbtn {
+  width:100%;text-align:left;padding:12px;
+  margin:4px 0;border:0;border-radius:9px;
+  background:transparent;color:var(--text);
+}
+.drawerbtn:active {background:var(--bg)}
+#history {margin-top:15px}
+.historyitem {
+  display:block;width:100%;text-align:left;
+  border:0;background:transparent;color:var(--text);
+  padding:10px;border-radius:8px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;
+}
+#search {
+  display:none;width:100%;padding:10px;
+  margin-top:10px;border:1px solid var(--line);
+  border-radius:8px;background:var(--bg);color:var(--text);
+}
+.small {color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <button class="headbtn" onclick="toggleDrawer()">☰</button>
+  <div class="brand">ABEES AI</div>
+  <button class="headbtn" onclick="newChat()">＋</button>
+</header>
+
+<div id="shade" onclick="toggleDrawer()"></div>
+<nav id="drawer">
+  <button class="drawerbtn" onclick="newChat()">＋ New Chat</button>
+  <button class="drawerbtn" onclick="showSearch()">⌕ Search Chats</button>
+  <button class="drawerbtn" onclick="toggleDark()">◐ Dark Mode</button>
+  <button class="drawerbtn" onclick="feedback()">Feedback / Share</button>
+  <input id="search" placeholder="Search conversations..."
+         oninput="renderHistory(this.value)">
+  <h3>History</h3>
+  <div id="history"></div>
+  <p class="small">ABEES AI</p>
+</nav>
+
+<main id="messages">
+  <div class="welcome" id="welcome">
+    <h2>How can I help you today?</h2>
+    <p>Ask ABEES AI anything.</p>
+  </div>
+</main>
+
+<footer id="composer">
+  <div class="compose">
+    <textarea id="prompt" rows="1"
+      placeholder="Message ABEES AI..."
+      onkeydown="handleKey(event)"></textarea>
+    <button id="send" onclick="sendMessage()">↑</button>
+  </div>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let chats = [];
+let currentId = null;
+let pending = {};
+let counter = 0;
+
+try {
+  chats = JSON.parse(localStorage.getItem("abees_chats") || "[]");
+  if (!Array.isArray(chats)) chats = [];
+} catch(e) { chats = []; }
+
+function save() {
+  try { localStorage.setItem("abees_chats", JSON.stringify(chats)); }
+  catch(e) {}
+}
+
+function makeId() {
+  return Date.now().toString() + Math.random().toString(16).slice(2);
+}
+
+function currentChat() {
+  return chats.find(c => c.id === currentId);
+}
+
+function newChat() {
+  currentId = null;
+  $("messages").innerHTML =
+    '<div class="welcome" id="welcome"><h2>How can I help you today?</h2><p>Ask ABEES AI anything.</p></div>';
+  toggleDrawer(false);
+  $("prompt").focus();
+}
+
+function toggleDrawer(force) {
+  const open = force === undefined
+    ? !$("drawer").classList.contains("open") : force;
+  $("drawer").classList.toggle("open", open);
+  $("shade").classList.toggle("open", open);
+  if (open) renderHistory();
+}
+
+function showSearch() {
+  $("search").style.display = "block";
+  $("search").focus();
+  toggleDrawer(true);
+}
+
+function renderHistory(filter="") {
+  const area = $("history");
+  area.innerHTML = "";
+  chats.slice().reverse().filter(c =>
+    (c.title || "").toLowerCase().includes(filter.toLowerCase())
+  ).forEach(c => {
+    const b = document.createElement("button");
+    b.className = "historyitem";
+    b.textContent = c.title || "New conversation";
+    b.onclick = () => openChat(c.id);
+    area.appendChild(b);
+  });
+}
+
+function openChat(id) {
+  currentId = id;
+  renderMessages();
+  toggleDrawer(false);
+}
+
+function renderMessages() {
+  const chat = currentChat();
+  $("messages").innerHTML = "";
+  if (!chat || !chat.messages.length) {
+    $("messages").innerHTML =
+      '<div class="welcome"><h2>How can I help you today?</h2><p>Ask ABEES AI anything.</p></div>';
+    return;
+  }
+  chat.messages.forEach((m,i) => addMessageElement(m,i));
+}
+
+function addMessageElement(m,index) {
+  const wrap = document.createElement("div");
+  wrap.className = "message " + m.role;
+  const content = document.createElement("div");
+  content.textContent = m.text;
+  wrap.appendChild(content);
+
+  if (m.role !== "pending") {
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    const add = (label,fn) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = fn;
+      actions.appendChild(b);
+    };
+
+    add("Copy", () => copyText(m.text));
+    if (m.role === "user") {
+      add("Edit", () => editMessage(index));
+    } else if (m.role === "assistant") {
+      add("Regenerate", () => regenerate(index));
+      add("Share", () => shareText(m.text));
+    }
+    wrap.appendChild(actions);
+  }
+  $("messages").appendChild(wrap);
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+function draw() {
+  renderMessages();
+  renderHistory($("search").value);
+}
+
+function sendMessage(override) {
+  const text = (override !== undefined ? override : $("prompt").value).trim();
+  if (!text) return;
+
+  if (!currentChat()) {
+    currentId = makeId();
+    chats.push({id:currentId,title:text.slice(0,45),messages:[]});
+  }
+
+  const chat = currentChat();
+  chat.messages.push({role:"user",text});
+  const userIndex = chat.messages.length - 1;
+  chat.messages.push({role:"pending",text:"ABEES AI is thinking..."});
+  $("prompt").value = "";
+  save();
+  draw();
+
+  const callbackId = "cb" + (++counter);
+  pending[callbackId] = {chatId:currentId,userIndex};
+  if (window.ABEES && window.ABEES.sendMessage) {
+    window.ABEES.sendMessage(text,callbackId);
+  } else {
+    window.onNativeReply(callbackId,"App connection is unavailable.");
+  }
+}
+
+window.onNativeReply = function(id,answer) {
+  const item = pending[id];
+  if (!item) return;
+  delete pending[id];
+
+  const chat = chats.find(c => c.id === item.chatId);
+  if (!chat) return;
+
+  const p = chat.messages.findIndex(m => m.role === "pending");
+  if (p >= 0) chat.messages.splice(p,1);
+
+  chat.messages.push({role:"assistant",text:answer});
+  save();
+  if (currentId === item.chatId) draw();
+};
+
+function editMessage(index) {
+  const chat = currentChat();
+  if (!chat || !chat.messages[index]) return;
+  const revised = prompt("Edit your message:",chat.messages[index].text);
+  if (revised === null || !revised.trim()) return;
+  chat.messages.splice(index);
+  save();
+  draw();
+  sendMessage(revised.trim());
+}
+
+function regenerate(index) {
+  const chat = currentChat();
+  if (!chat) return;
+  let user = index - 1;
+  while (user >= 0 && chat.messages[user].role !== "user") user--;
+  if (user < 0) return;
+  const question = chat.messages[user].text;
+  chat.messages.splice(user + 1);
+  save();
+  draw();
+  sendMessage(question);
+}
+
+function copyText(value) {
+  if (window.ABEES) window.ABEES.copyText(value);
+}
+
+function shareText(value) {
+  if (window.ABEES) window.ABEES.shareText(value);
+}
+
+function feedback() {
+  shareText("Feedback about ABEES AI:");
+}
+
+function deleteCurrentChat() {
+  if (!currentId) return;
+  if (!confirm("Delete this conversation?")) return;
+  chats = chats.filter(c => c.id !== currentId);
+  currentId = null;
+  save();
+  newChat();
+  renderHistory();
+}
+
+function toggleDark() {
+  document.body.classList.toggle("dark");
+  localStorage.setItem("abees_dark",
+    document.body.classList.contains("dark") ? "1" : "0");
+}
+
+function handleKey(event) {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    sendMessage();
+  }
+}
+
+if (localStorage.getItem("abees_dark") === "1") {
+  document.body.classList.add("dark");
+}
+renderHistory();
+</script>
+</body>
+</html>
